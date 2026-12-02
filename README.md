@@ -1,111 +1,146 @@
-# 🏀 BasketOps AI — Advanced Basketball Analytics Platforms
+# 🏀 BasketOps AI — NBA Shot Analytics Platform
 
-BasketOps AI è una piattaforma integrata di pallacanestro analitica e predittiva. Il sistema raccoglie i dati sui tiri in tempo reale tramite le API NBA, modella le coordinate spaziali del campo da gioco attraverso un database relazionale, genera Shot Charts e Heatmaps di densità interattive, e utilizza un modello di Machine Learning per stimare la probabilità di successo di qualsiasi tiro in base alla posizione e alle condizioni di gioco.
+[![CI](https://github.com/lnrdmnc/BasketOps/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/lnrdmnc/BasketOps/actions/workflows/ci-cd.yml)
 
-L'intera applicazione è stata ingegnerizzata seguendo la filosofia **DevOps**, distribuendo i servizi attraverso container Docker isolati e orchestrati per garantire la massima portabilità e riproducibilità su qualsiasi ambiente (locale o cloud).
+BasketOps is a containerized analytics platform for NBA shot data: a **FastAPI** backend over **PostgreSQL**, a **Streamlit** dashboard with shot charts and heatmaps, and a **scikit-learn** model that estimates the probability that a shot goes in.
 
----
+**At a glance**
+- Full 2023-24 NBA regular season: **218,701 shots from 568 players**.
+- Shot-make model evaluated with a game-level split: **AUC 0.654** vs **0.638** for a zone-average baseline.
+- **46 pytest tests, 90% coverage**, run in GitHub Actions against a real Postgres, plus a Docker Compose smoke test.
 
-## 📐 Architettura del Sistema (Microservizi)
-
-L'applicazione è suddivisa in tre macro-servizi indipendenti che comunicano all'interno di una rete virtuale isolata Docker:
-
-1. **Frontend (Streamlit)**: Interfaccia utente reattiva che permette di visualizzare i dati storici dei giocatori, esplorare le mappe di tiro e simulare conclusioni a canestro.
-2. **Backend (FastAPI)**: Il motore logico e analitico dell'applicazione. Espone le API REST per il frontend, elabora le metriche geometriche e ospita il predittore AI.
-3. **Database (PostgreSQL)**: Il layer di persistenza dei dati, configurato con un volume Docker dedicato per garantire la conservazione dei dati storici anche in caso di spegnimento dei container.
+![Shot chart for Stephen Curry, 2023-24](docs/img/shot-chart.png)
 
 ---
 
-## 🛠️ Tecnologie Utilizzate
-
-- **Core & API**: Python 3.11, FastAPI, Uvicorn
-- **Data Science & AI**: Scikit-Learn (Gradient Boosting, confrontato con baseline e regressione logistica), Pandas, NumPy
-- **Testing & CI**: pytest, pytest-cov, GitHub Actions (Postgres come service container, smoke test Docker Compose)
-- **Data Visualization**: Streamlit, Plotly (Shot Charts & Kernel Density Heatmaps)
-- **Database**: PostgreSQL 15 (Alpine-based), Psycopg2
-- **DevOps & Deployment**: Docker, Docker Compose, Bash Scripting Automation
-
----
-
-## 📁 Struttura del Progetto
+## Architecture
 
 ```text
-BasketOps/
-├── .basketops/               # Ambiente virtuale Python locale
-├── ai/
-│   ├── predictor.py          # Script di training dell'algoritmo di Machine Learning
-│   └── shot_model.pkl        # Modello predittivo serializzato (generato post-training)
-├── analytics/
-│   └── engine.py             # Algoritmi di computazione geometrica per le mappe di tiro
-├── backend/
-│   ├── Dockerfile            # Configurazione Docker per il container FastAPI
-│   └── main.py               # Entrypoint delle API REST (FastAPI)
-├── frontend/
-│   ├── Dockerfile            # Configurazione Docker per il container Streamlit
-│   └── app.py                # Interfaccia grafica utente (Streamlit)
-├── docker-compose.yml        # Orchestratore dei tre container e delle reti interne
-├── init_db.py                # Script di inizializzazione dello schema SQL delle tabelle
-├── populate_db.py            # Client API per l'estrazione e il caricamento dati NBA
-├── import_season_csv.py      # Import di una stagione intera da CSV (senza API NBA)
-├── tests/                    # Test pytest: engine, modello, API, integrazione con Postgres
-├── requirements.txt          # Dipendenze centralizzate del progetto
-├── requirements-dev.txt      # Dipendenze per i test
-└── start.sh                  # Script DevOps di automazione e orchestrazione totale```
+┌──────────────┐  HTTP + X-API-Key  ┌──────────────────┐   SQL   ┌──────────────┐
+│  Streamlit   │ ─────────────────▶ │     FastAPI      │ ──────▶ │  PostgreSQL  │
+│  dashboard   │                    │ analytics + model│         │ players/shots│
+└──────────────┘                    └──────────────────┘         └──────────────┘
+```
+
+Three Docker services on an isolated network, orchestrated by Docker Compose:
+
+1. **Frontend (Streamlit)**: pick a player, explore shot chart and heatmap, simulate a shot.
+2. **Backend (FastAPI)**: REST API, advanced stats (eFG%, points per shot), heatmap binning, and the prediction model, loaded once at startup.
+3. **Database (PostgreSQL 15)**: `players` and `shots` tables, indexed on `player_id`, with a persistent volume.
+
+| Heatmap | Shot simulator |
+|---|---|
+| ![Heatmap](docs/img/heatmap.png) | ![Simulator](docs/img/simulator.png) |
 
 ---
 
-## 🧪 Test e CI
+## Tech stack
+
+- **API**: Python 3.11, FastAPI, Uvicorn, Pydantic
+- **Data & ML**: pandas, NumPy, scikit-learn (gradient boosting, compared with a baseline and logistic regression)
+- **Frontend**: Streamlit, Plotly
+- **Database**: PostgreSQL 15, psycopg2
+- **Testing & CI**: pytest, pytest-cov, FastAPI TestClient, GitHub Actions (Postgres service container, Docker Compose smoke test)
+- **DevOps**: Docker, Docker Compose, Bash
+
+---
+
+## Quick start
+
+```bash
+cp .env.example .env          # set API_KEY and DB credentials
+./start.sh                    # build, start, create schema, load data, train the model
+```
+
+- Dashboard: http://localhost:8501
+- API docs: http://localhost:8000/docs
+
+`start.sh` loads six players through the NBA stats API (`populate_db.py`). To load a **whole season** without calling the API (stats.nba.com often blocks cloud IPs), download a season file from the public [NBA_Shots_04_25](https://github.com/DomSamangy/NBA_Shots_04_25) dataset (NBA.com data) and run:
+
+```bash
+python import_season_csv.py NBA_2024_Shots.csv   # 2023-24 season, bulk insert
+python -m ai.predictor                           # retrain and print the evaluation table
+```
+
+### API
+
+All data endpoints require the `X-API-Key` header.
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/health` | Service status and whether the model is loaded |
+| GET | `/api/v1/players` | List of players |
+| GET | `/api/v1/shots/{player_id}` | All shots for a player |
+| GET | `/api/v1/analytics/stats/{player_id}` | eFG% and points per shot |
+| GET | `/api/v1/analytics/heatmap/{player_id}` | Shots binned in 2×2 ft cells |
+| POST | `/api/v1/predict-shot` | Make probability for a shot (position + game clock) |
+
+---
+
+## Model evaluation
+
+Data: 2023-24 regular season, 218,701 shots. The train/test split is **by game** (80/20, `GroupShuffleSplit`), so shots from the same game never appear on both sides. Test set: 43,963 shots, 47.2% made.
+
+| Model | AUC ↑ | Brier ↓ | Log loss ↓ | Accuracy |
+|---|---|---|---|---|
+| Baseline: average make rate of the court zone | 0.638 | 0.232 | 0.656 | 62.6% |
+| Logistic regression on the 6 raw features (original model) | 0.647 | 0.235 | 0.662 | 60.3% |
+| **Gradient boosting on geometric features (deployed)** | **0.654** | **0.228** | **0.647** | 62.8% |
+
+Over 5 different random splits the mean AUC is 0.646 (gradient boosting) vs 0.631 (baseline), with a standard deviation of about 0.002. The gain is small but consistent.
+
+**Why AUC and not only accuracy:** 47% of shots go in, so a model that always predicts "miss" already gets 53% accuracy. AUC measures whether the model ranks shots from easy to hard; Brier score and log loss measure whether the probabilities are calibrated, which matters because the app shows a percentage.
+
+**Limitation:** position and game clock explain only part of a shot's outcome. The model does not know the shooter, the defender or the shot type, which is why AUC stays around 0.65.
+
+---
+
+## Performance and correctness
+
+- **Index on `shots(player_id)`**: every endpoint filters by player. On 218,701 shots, fetching Stephen Curry's shots went from ~13 ms (sequential scan) to ~0.5 ms (index scan), measured with `EXPLAIN ANALYZE`.
+- **Model loaded once at startup** (FastAPI lifespan) instead of unpickling it on every request: a prediction went from 3.6 ms to 2.8 ms (median of 300 calls). If the model is missing the API returns 503 instead of a made-up value.
+- **Three-pointers detected from court geometry** (22 ft in the corners, 23.75 ft on the arc) instead of `distance >= 23.75`. The old rule misclassified 8.7% of the season's shots (19,012 of 86,355 threes counted as twos); the new one gets 21 wrong out of 218,701. Stephen Curry's eFG% is now 57.34%, matching the official figure (previously 56.09%).
+
+## Security
+
+- Every data endpoint requires `X-API-Key`, compared in constant time (`secrets.compare_digest`). If `API_KEY` is not configured, access is denied.
+- Database errors are logged server-side and never returned to the client.
+- Prediction input is validated (court coordinates, period, clock): out-of-range values get a 422.
+- Credentials come only from environment variables (`.env`, not committed).
+
+---
+
+## Tests and CI
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                                   # unit test + coverage (soglia minima 80%)
-TEST_DB_HOST=localhost pytest            # aggiunge i test di integrazione su un Postgres vero
+pytest                          # unit tests + coverage (fails below 80%)
+TEST_DB_HOST=localhost pytest   # also runs integration tests against a real Postgres
 ```
 
-- **46 test**: statistiche e geometria del campo (`analytics/engine.py`), modello e baseline (`ai/predictor.py`), tutte le API con `TestClient` di FastAPI (autenticazione, 404, errori DB, validazione input), import dei dati e un test di integrazione con Postgres (schema, indice, query reali).
-- **Coverage**: 90% con i test di integrazione, 86% senza.
+- **46 tests** covering stats and court geometry (`analytics/engine.py`), model and baseline (`ai/predictor.py`), every API route via `TestClient` (auth, 404, DB errors, input validation), the CSV importer and a Postgres integration test (schema, index, real queries).
+- **Coverage**: 90% with the integration tests, 86% without.
 - **GitHub Actions** (`.github/workflows/ci-cd.yml`):
-  1. `tests`: lancia `pytest` con Postgres come service container. Se un test fallisce o la coverage scende sotto l'80% la pipeline è rossa.
-  2. `docker`: build delle immagini, `docker compose up`, health check del backend, creazione dello schema e una richiesta autenticata vera (403 senza chiave, 200 con chiave). Nessun `|| echo`: se il backend non risponde, il job fallisce.
+  1. `tests`: runs `pytest` with Postgres as a service container. A failing test or coverage under 80% fails the pipeline.
+  2. `docker`: builds the images, starts the stack, checks `/health`, creates the schema and makes a real authenticated request (403 without the key, 200 with it).
 
 ---
 
-## 📊 Valutazione del modello
+## Project structure
 
-Dati: **stagione regolare NBA 2023-24 completa, 218.701 tiri di 568 giocatori** (dataset pubblico [NBA_Shots_04_25](https://github.com/DomSamangy/NBA_Shots_04_25), fonte NBA.com), importati con `import_season_csv.py`.
-
-Split train/test **per partita** (80/20, `GroupShuffleSplit`): i tiri di una stessa partita stanno tutti nel train o tutti nel test. Test set: 43.963 tiri, 47,2% realizzati.
-
-| Modello | AUC ↑ | Brier ↓ | Log loss ↓ | Accuracy |
-|---|---|---|---|---|
-| Baseline: % media della zona di campo | 0,638 | 0,232 | 0,656 | 62,6% |
-| Regressione logistica sulle 6 feature grezze (modello originale) | 0,647 | 0,235 | 0,662 | 60,3% |
-| **Gradient boosting su feature geometriche (in uso)** | **0,654** | **0,228** | **0,647** | 62,8% |
-
-Ripetendo lo split con 5 seed diversi, l'AUC media è 0,646 (gradient boosting) contro 0,631 (baseline), con deviazione standard ≈0,002: il miglioramento è piccolo ma stabile.
-
-Perché AUC e non solo accuracy: con il 47% di tiri segnati, un modello che dice sempre "sbagliato" ha già il 53% di accuracy. L'AUC misura se il modello ordina bene i tiri dal più facile al più difficile; Brier e log loss misurano se le probabilità sono calibrate (conta, perché l'app mostra una percentuale).
-
-Limite onesto: posizione e tempo spiegano solo una parte del risultato di un tiro. Mancano tiratore, difensore, tipo di tiro: per questo l'AUC resta intorno a 0,65.
-
-Allenare e stampare il confronto:
-
-```bash
-python -m ai.predictor                    # tiri presenti nel DB
-python -m ai.predictor --csv NBA_2024_Shots.csv
+```text
+BasketOps/
+├── ai/predictor.py           # features, baseline, training, evaluation, ShotPredictor
+├── analytics/engine.py       # eFG%, points per shot, heatmap, 3-pt line geometry
+├── backend/                  # FastAPI app + Dockerfile
+├── frontend/                 # Streamlit app + Dockerfile
+├── tests/                    # pytest: engine, model, API, CSV import, Postgres integration
+├── docs/img/                 # screenshots
+├── init_db.py                # schema and index
+├── populate_db.py            # load players through the NBA stats API
+├── import_season_csv.py      # bulk import a full season from CSV
+├── docker-compose.yml        # db + backend + frontend, with health checks
+├── start.sh                  # one-command setup
+├── requirements.txt / requirements-dev.txt
+└── .github/workflows/ci-cd.yml
 ```
-
----
-
-## ⚡ Performance e correttezza
-
-- **Indice su `shots(player_id)`**: tutte le API filtrano per giocatore. Sui 218.701 tiri, la query dei tiri di Stephen Curry passa da ~13 ms (sequential scan) a ~0,5 ms (index scan), misurato con `EXPLAIN ANALYZE`.
-- **Modello caricato una volta all'avvio** (lifespan di FastAPI) invece di rileggere il file pickle a ogni richiesta: la previsione passa da 3,6 ms a 2,8 ms (mediana su 300 chiamate). Prima, se il file mancava, il modello veniva addirittura allenato dentro la richiesta HTTP; ora l'API risponde 503.
-- **Tiri da 3 punti riconosciuti dalla geometria della linea** (angoli a 22 ft, arco a 23,75 ft) invece di `distance >= 23.75`: la regola vecchia classificava male l'8,7% dei tiri della stagione (19.012 triple su 86.355 contate come tiri da 2), la nuova ne sbaglia 21 su 218.701. L'eFG% di Stephen Curry ora è 57,34%, uguale a quello ufficiale (prima 56,09%); per i tiratori dall'angolo l'errore arrivava a 6 punti di eFG%.
-
-## 🔐 Sicurezza
-
-- Tutte le API dati richiedono l'header `X-API-Key`, confrontato a tempo costante (`secrets.compare_digest`). Se `API_KEY` non è configurata, l'accesso è negato.
-- Gli errori del database vanno nei log, non nella risposta al client.
-- Input della previsione validati (range di coordinate, quarto, minuti, secondi): valori fuori range ricevono 422.
-- Credenziali solo da variabili d'ambiente (`.env`, non versionato).
