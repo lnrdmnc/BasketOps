@@ -38,3 +38,7 @@ postgres_data/
 *.pem
 *.key
 *.pkl
+# === Test e modello ===
+.coverage
+htmlcov/
+ai/model_metrics.json

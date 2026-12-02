@@ -1,6 +1,5 @@
 name: BasketOps AI CI/CD Pipeline
 
-# Controlla quando attivare la pipeline (ogni volta che fai un push sul branch 'main')
 on:
   push:
     branches: [ "main" ]
@@ -8,45 +7,78 @@ on:
     branches: [ "main" ]
 
 jobs:
-  continuous-integration:
-    name: Continuous Integration (Build & Test)
-    runs-on: ubuntu-latest  # Usa l'ultimo server Linux messo a disposizione da GitHub
+  # 1. Test automatici: se un test fallisce o la coverage scende sotto l'80%, la pipeline è rossa
+  tests:
+    name: Unit & integration tests
+    runs-on: ubuntu-latest
+
+    # Postgres vero per i test di integrazione (schema, indice, import, API)
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_DB: basketops_db
+          POSTGRES_USER: basketadmin
+          POSTGRES_PASSWORD: basketpassword
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
 
     steps:
-      # 1. Scarica il codice del tuo progetto nella macchina virtuale di GitHub
-      - name: Checkout Code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      # 2. Configura l'ambiente Docker Buildx (ottimizza la compilazione dei container)
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
 
-      # 3. Testa il Build dei singoli Dockerfile (Verifica che non ci siano errori di sintassi o librerie mancanti)
-      - name: Verify Backend Docker Image
-        run: docker build -t basketops-backend-test -f backend/Dockerfile .
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
 
-      - name: Verify Frontend Docker Image
-        run: docker build -t basketops-frontend-test -f frontend/Dockerfile .
+      - name: Run pytest with coverage
+        env:
+          TEST_DB_HOST: localhost
+          TEST_DB_PORT: "5432"
+        run: pytest
 
-      # 4. Testa l'orchestrazione intera tramite Docker Compose
-      - name: Start Infrastructure with Docker Compose
+  # 2. Build delle immagini e smoke test dell'intero stack Docker
+  docker:
+    name: Docker build & smoke test
+    runs-on: ubuntu-latest
+    needs: tests
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start stack with Docker Compose
         run: |
-          cp .env.example .env  # <--- AGGIUNGI QUESTA RIGA QUI!
+          cp .env.example .env
           docker compose up --build -d
-          echo "Container avviati in background nel server di test."
 
-      # 5. Verifica che i servizi rispondano (Health Check)
-      - name: Check Health of Services
+      # Nessun "|| echo": se il backend non risponde, il job fallisce
+      - name: Backend health check
         run: |
-          echo "Attesa di 10 secondi per l'inizializzazione dei servizi..."
-          sleep 10
-          
-          echo "Verifica stato container..."
-          docker compose ps
-          
-          echo "Verifica risposta Backend FastAPI..."
-          curl --fail http://localhost:8000/ || echo "Backend raggiungibile o configurato per redirect"
+          curl --fail --silent --show-error --retry 15 --retry-delay 2 --retry-all-errors \
+            http://localhost:8000/health
 
-      # 6. Spegnimento pulito
-      - name: Shutdown Test Infrastructure
-        run: docker compose down
+      - name: API works end-to-end (schema + authenticated request)
+        run: |
+          docker compose exec -T backend python init_db.py
+          # senza chiave: deve essere 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/api/v1/players)" = "403"
+          # con chiave: 200 e lista (vuota) di giocatori
+          curl --fail --silent --show-error -H "X-API-Key: your_api_key_here" \
+            http://localhost:8000/api/v1/players
+
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs
+
+      - name: Shutdown
+        if: always()
+        run: docker compose down -v
