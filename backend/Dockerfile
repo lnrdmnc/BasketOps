@@ -1,5 +1,5 @@
 # Usa un'immagine Python ufficiale leggera
-FROM python:3.8-slim
+FROM python:3.11-slim
 
 # Imposta la cartella di lavoro dentro il container
 WORKDIR /app
@@ -12,6 +12,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY ./backend ./backend
 COPY ./analytics ./analytics
 COPY ./ai ./ai
+# Script per creare lo schema, importare i dati e allenare il modello dentro il container
+COPY init_db.py populate_db.py import_season_csv.py ./
 
 # Esponi la porta di FastAPI
 EXPOSE 8000

@@ -1,13 +1,16 @@
+import os
+
 import psycopg2
 
 def verify_data():
     try:
+        # Credenziali da variabili d'ambiente, non scritte nel codice
         conn = psycopg2.connect(
-            host="localhost",
-            database="basketops_db",
-            user="basketadmin",
-            password="basketpassword",
-            port="5432"
+            host=os.getenv("DB_HOST", "localhost"),
+            database=os.getenv("DB_NAME", "basketops_db"),
+            user=os.getenv("DB_USER", "basketadmin"),
+            password=os.getenv("DB_PASSWORD"),
+            port=os.getenv("DB_PORT", "5432")
         )
         cursor = conn.cursor()
         

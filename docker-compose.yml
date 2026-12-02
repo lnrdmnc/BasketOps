@@ -12,6 +12,12 @@ services:
       - "5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    # Il backend parte solo quando Postgres accetta connessioni
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
     networks:
       - basketops_network
 
@@ -28,7 +34,8 @@ services:
       - DB_HOST=postgres_db  # <--- NOTA: All'interno di Docker, l'host non è più 'localhost' ma il nome del servizio!
       - API_KEY=${API_KEY}
     depends_on:
-      - postgres_db
+      postgres_db:
+        condition: service_healthy
     networks:
       - basketops_network
 

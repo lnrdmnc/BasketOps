@@ -1,0 +1,7 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--cov=analytics --cov=ai --cov=backend --cov=import_season_csv --cov-report=term-missing"
+
+[tool.coverage.report]
+# la CI fallisce se la coverage scende sotto questa soglia
+fail_under = 80

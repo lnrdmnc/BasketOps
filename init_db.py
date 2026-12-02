@@ -50,11 +50,16 @@ def initialize_database():
             );
         """)
         
+        # 4. Indice su player_id: tutte le API filtrano i tiri per giocatore.
+        # Senza indice Postgres legge l'intera tabella a ogni richiesta.
+        print("📐 Creazione indice su shots(player_id)...")
+        cursor.execute("CREATE INDEX idx_shots_player_id ON shots(player_id);")
+
         # CRITICO: Conferma l'operazione sul database
         conn.commit()
         print("💾 Modifiche salvate con successo (COMMIT)!")
         
-        # 4. VERIFICA REALE: Chiediamo al DB se le tabelle esistono davvero
+        # 5. VERIFICA REALE: Chiediamo al DB se le tabelle esistono davvero
         cursor.execute("""
             SELECT table_name 
             FROM information_schema.tables 

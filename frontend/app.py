@@ -177,7 +177,7 @@ else:
         }
         
         try:
-            ai_response = requests.post(f"{BACKEND_URL}/predict-shot", json=payload)
+            ai_response = requests.post(f"{BACKEND_URL}/predict-shot", json=payload, headers=HEADERS)
             if ai_response.status_code == 200:
                 result = ai_response.json()
                 prob = result["shot_probability_pct"]
